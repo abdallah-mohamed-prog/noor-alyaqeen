@@ -1,0 +1,20 @@
+{
+  "name": "noor-alyaqeen",
+  "version": "1.10.0",
+  "description": "Noor Al-Yaqeen - Arabic Islamic quiz web app (the assets folder shipped inside the Android APK)",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/main.tsx --bundle --minify --outfile=../assets/app.js --loader:.css=css",
+    "build:dev": "esbuild src/main.tsx --bundle --outfile=../assets/app.js --loader:.css=css"
+  },
+  "keywords": [],
+  "author": "Abdallah Ghareeb",
+  "license": "ISC",
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
