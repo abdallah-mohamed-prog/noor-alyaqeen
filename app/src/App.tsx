@@ -1,24 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Closing, FileCard, Group, Header, useLocalState, CopyButton } from './shim';
-import { Backup } from './backup';
+import { Closing, FileCard, Group, Header, CopyButton, lsGet, lsSet } from './shim';
+import { Backup, PMap } from './backup';
 import { DOORS } from './doors';
 
+export const VERSION = '1.11.0';
 type Item = { q: string; a: string; w: string[]; note: string; src: string };
+type Rec = { m: number; d: number };
+type Store = { p: Record<string, PMap>; sh: Record<string, Rec> };
+
 const LISTS: Record<string, Item[]> = {};
 const pending: Record<string, Promise<void>> = {};
 const LOADED: string[] = [];
 const MAX_CACHED_DOORS = 3;
+const touch = (id: string) => { const at = LOADED.indexOf(id); if (at >= 0) LOADED.splice(at, 1); LOADED.push(id); while (LOADED.length > MAX_CACHED_DOORS) { const old = LOADED.shift() as string; if (old !== id) { delete LISTS[old]; delete pending[old]; } } };
+const isItem = (r: any) => Array.isArray(r) && typeof r[0] === 'string' && r[0] !== '' && typeof r[1] === 'string' && r[1] !== '' && Array.isArray(r[2]) && r[2].length > 0 && r[2].every((x: any) => typeof x === 'string' && x !== '') && r[2].indexOf(r[1]) < 0;
 const loadDoor = (id: string): Promise<void> => {
-    if (LISTS[id]) return Promise.resolve();
+    if (LISTS[id]) { touch(id); return Promise.resolve(); }
     if (!pending[id]) pending[id] = fetch('data/' + id + '.json')
         .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then((rows: any) => {
-            if (!Array.isArray(rows)) throw new Error('bad data');
-            LISTS[id] = rows.map((r: any) => ({ q: String(r[0] ?? ''), a: String(r[1] ?? ''), w: Array.isArray(r[2]) ? r[2].map(String) : [], note: String(r[3] ?? ''), src: String(r[4] ?? '') }));
-            const at = LOADED.indexOf(id);
-            if (at >= 0) LOADED.splice(at, 1);
-            LOADED.push(id);
-            while (LOADED.length > MAX_CACHED_DOORS) { const old = LOADED.shift() as string; if (old !== id) { delete LISTS[old]; delete pending[old]; } }
+            if (!Array.isArray(rows) || rows.length === 0) throw new Error('bad data');
+            const clean = rows.filter(isItem);
+            if (clean.length !== rows.length) throw new Error('bad rows');
+            LISTS[id] = clean.map((r: any) => ({ q: String(r[0]), a: String(r[1]), w: r[2].map(String), note: String(r[3] ?? ''), src: String(r[4] ?? '') }));
+            touch(id);
             delete pending[id];
         })
         .catch((e) => { delete pending[id]; throw e; });
@@ -26,19 +31,28 @@ const loadDoor = (id: string): Promise<void> => {
 };
 
 const shuffle = <T,>(a: T[]): T[] => { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
-const stat = (p: string, i: number) => p.charAt(i) || '0';
-const counts = (p: string, n: number) => { let c = 0, w = 0; for (let i = 0; i < n; i++) { const s = stat(p, i); if (s === '1') c++; else if (s === '2') w++; } return { c, w, left: n - c - w }; };
-const withStat = (p: string, i: number, v: string, n: number) => { const a = p.padEnd(n, '0').split(''); a[i] = v; return a.join(''); };
 const pct = (a: number, n: number) => (n > 0 ? Math.max(0, Math.min(100, Math.round((a / n) * 100))) : 0);
+const countMap = (m: PMap, ids: string[]) => { let c = 0, w = 0; for (let i = 0; i < ids.length; i++) { const v = m[ids[i]]; if (v === '1') c++; else if (v === '2') w++; } return { c, w, left: ids.length - c - w }; };
+const stateOf = (m: PMap, id: string) => (m[id] === '1' ? '1' : m[id] === '2' ? '2' : '0');
+
+// Quranic (Uthmani) marks: text that carries them is shown in the embedded Amiri Quran font.
+const AYAH = /[\u0670\u0671\u0653\u0654\u0655\u06D6-\u06ED]/;
+const rich = (s: string): React.ReactNode => (s && AYAH.test(s) ? <span className="qz-ayah">{s}</span> : s);
 
 const MILESTONES = [10, 25, 50, 100, 250, 500, 1000];
 const TIER = (m: number) => m >= 1000 ? { n: 'زمرد', c: '#2e9e5b' } : m >= 250 ? { n: 'ذهبي', c: '#d4a017' } : m >= 50 ? { n: 'فضي', c: '#8d99a6' } : { n: 'برونزي', c: '#b0713a' };
 type Shield = { key: string; label: string; sub: string; color: string; num: string };
-function shieldsFor(id: string, name: string, p: string, n: number): { all: Shield[]; earned: Set<string> } {
-    const { c, left } = counts(p, n), all: Shield[] = [], earned = new Set<string>();
-    MILESTONES.filter((m) => m <= n).forEach((m) => { const t = TIER(m); const s = { key: `${id}-${m}`, label: `${m} إجابة صحيحة`, sub: `${name} - ${t.n}`, color: t.c, num: String(m) }; all.push(s); if (c >= m) earned.add(s.key); });
-    const done = { key: `${id}-done`, label: 'إتمام الباب', sub: name, color: '#73a89a', num: '★' }; all.push(done); if (left === 0) earned.add(done.key);
+function shieldsFor(id: string, name: string, m: PMap, ids: string[], rec: Rec): { all: Shield[]; earned: Set<string> } {
+    const n = ids.length, { c, left } = countMap(m, ids), all: Shield[] = [], earned = new Set<string>();
+    MILESTONES.filter((x) => x <= n).forEach((x) => { const t = TIER(x); const s = { key: `${id}-${x}`, label: `${x} إجابة صحيحة`, sub: `${name} - ${t.n}`, color: t.c, num: String(x) }; all.push(s); if (c >= x || rec.m >= x) earned.add(s.key); });
+    const done = { key: `${id}-done`, label: 'إتمام الباب', sub: name, color: '#73a89a', num: '★' }; all.push(done);
+    if ((n > 0 && left === 0) || rec.d) earned.add(done.key);
     return { all, earned };
+}
+function nextRec(rec: Rec, c: number, left: number, n: number): Rec {
+    let m = rec.m;
+    MILESTONES.forEach((x) => { if (c >= x && x > m) m = x; });
+    return { m, d: rec.d || (n > 0 && left === 0) ? 1 : 0 };
 }
 function ShieldIcon({ s, on }: { s: Shield; on: boolean }) {
     return <div className={'qz-shield' + (on ? '' : ' qz-off')}>
@@ -52,13 +66,13 @@ const ICON: Record<string, string> = { quran: '📖', seerah: '🕌', prophets: 
 const PRAISE = (s: number, n: number) => n === 0 ? '' : s / n >= 0.9 ? 'ما شاء الله، ممتاز!' : s / n >= 0.7 ? 'جيد جدًا، استمر.' : s / n >= 0.5 ? 'جيد، وراجع أخطاءك بالأسفل.' : 'لا بأس، المراجعة تثبّت المعلومة.';
 const MODE_LABEL: Record<Mode, string> = { next: 'متابعة', rand: 'تدريب عشوائي', exam: 'اختبار', wrong: 'مراجعة أخطائي' };
 
-function Play({ id, name, mode, prog, setProg, onExit, onAgain }: { id: string; name: string; mode: Mode; prog: string; setProg: (v: string) => void; onExit: () => void; onAgain: () => void }) {
-    const list = LISTS[id], n = list.length;
-    const [startP] = useState(prog);
-    const [ids] = useState<number[]>(() => {
-        const all = list.map((_, i) => i);
-        if (mode === 'next') return shuffle(all.filter((i) => stat(prog, i) === '0')).slice(0, 10);
-        if (mode === 'wrong') return shuffle(all.filter((i) => stat(prog, i) === '2')).slice(0, 10);
+function Play({ id, name, mode, ids, prog, setProg, onExit, onAgain }: { id: string; name: string; mode: Mode; ids: string[]; prog: PMap; setProg: (v: PMap) => void; onExit: () => void; onAgain: () => void }) {
+    const list = LISTS[id], n = ids.length;
+    const [startEarned] = useState<Set<string>>(() => shieldsFor(id, name, prog, ids, { m: 0, d: 0 }).earned);
+    const [picks] = useState<number[]>(() => {
+        const all = ids.map((_, i) => i);
+        if (mode === 'next') return shuffle(all.filter((i) => stateOf(prog, ids[i]) === '0')).slice(0, 10);
+        if (mode === 'wrong') return shuffle(all.filter((i) => stateOf(prog, ids[i]) === '2')).slice(0, 10);
         return shuffle(all).slice(0, mode === 'exam' ? 30 : 10);
     });
     const [k, setK] = useState(0);
@@ -67,139 +81,230 @@ function Play({ id, name, mode, prog, setProg, onExit, onAgain }: { id: string; 
     const [wrongIds, setWrongIds] = useState<number[]>([]);
     const progRef = useRef(prog);
     useEffect(() => { progRef.current = prog; }, [prog]);
-    const cur = ids[k] !== undefined ? list[ids[k]] : undefined;
+    const cur = picks[k] !== undefined ? list[picks[k]] : undefined;
     const opts = useMemo(() => (cur ? shuffle([cur.a, ...cur.w]) : []), [cur]);
     const answer = (o: string) => {
         if (!cur || pick !== null) return;
-        const ok = o === cur.a, idx = ids[k];
+        const ok = o === cur.a, idx = picks[k], qid = ids[idx];
         setPick(o);
         if (ok) setScore((s) => s + 1);
         else setWrongIds((w) => (w.indexOf(idx) >= 0 ? w : [...w, idx]));
-        const next = withStat(progRef.current, idx, ok ? '1' : '2', n);
+        const next: PMap = { ...progRef.current };
+        next[qid] = ok ? '1' : '2';
         progRef.current = next;
         setProg(next);
     };
     const answered = pick !== null;
     const expRef = useRef<HTMLDivElement>(null);
     useEffect(() => { if (answered && expRef.current) expRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [answered]);
-    if (ids.length === 0) {
+    if (picks.length === 0) {
         return <Group label={name} heading>
             <p className="qz-msg">{mode === 'wrong' ? 'مفيش أسئلة خاطئة متبقية في هذا الباب، راجعتها كلها. ما شاء الله.' : 'مفيش أسئلة متاحة في هذا الباب حاليًا.'}</p>
             <button type="button" className="qz-btn qz-primary" onClick={onExit}>رجوع إلى قائمة الباب</button>
         </Group>;
     }
-    if (k >= ids.length) {
-        const c = counts(prog, n), d = shieldsFor(id, name, prog, n), before = shieldsFor(id, name, startP, n).earned;
-        const fresh = d.all.filter((s) => d.earned.has(s.key) && !before.has(s.key));
+    if (k >= picks.length) {
+        const c = countMap(prog, ids);
+        const d = shieldsFor(id, name, prog, ids, { m: 0, d: 0 });
+        const fresh = d.all.filter((s) => d.earned.has(s.key) && !startEarned.has(s.key));
         return <Group label={name} heading>
-            <div className="qz-score">{score} من {ids.length}</div>
-            <p className="qz-msg"><strong>{PRAISE(score, ids.length)}</strong></p>
+            <div className="qz-score">{score} من {picks.length}</div>
+            <p className="qz-msg"><strong>{PRAISE(score, picks.length)}</strong></p>
             <p className="qz-msg">تقدمك في الباب: {c.c + c.w} من {n} سؤال، الصحيح {c.c}</p>
             {fresh.length > 0 && <div className="qz-new"><strong>🏅 حصلت على {fresh.length > 1 ? 'دروع جديدة' : 'درع جديد'}</strong><div className="qz-shields">{fresh.map((s) => <ShieldIcon key={s.key} s={s} on />)}</div><p className="qz-msg">أضيفت إلى ملفك الشخصي.</p></div>}
-            {wrongIds.length > 0 && <><h3 className="qz-h">راجع أخطاءك</h3>{wrongIds.map((i) => <div className="qz-rev" key={i}><p className="qz-q2">{list[i].q}</p><strong>الصواب: {list[i].a}</strong><div>{list[i].note}</div><div className="qz-src">المصدر: {list[i].src}</div></div>)}</>}
+            {wrongIds.length > 0 && <><h3 className="qz-h">راجع أخطاءك</h3>{wrongIds.map((i) => <div className="qz-rev" key={i}><p className="qz-q2">{rich(list[i].q)}</p><strong>الصواب: {rich(list[i].a)}</strong><div>{rich(list[i].note)}</div><div className="qz-src">المصدر: {list[i].src}</div></div>)}</>}
             <button type="button" className="qz-btn qz-primary" onClick={onAgain}>{mode === 'next' && c.left > 0 ? 'تابع 10 أسئلة أخرى' : 'جولة جديدة'}</button>
             <button type="button" className="qz-btn" onClick={onExit}>قائمة الباب</button>
         </Group>;
     }
     return <Group label={`${MODE_LABEL[mode]} - ${name}`} heading>
         <button type="button" className="qz-btn qz-exit" onClick={onExit}>✕ خروج (تقدمك محفوظ)</button>
-        <div className="qz-top"><span>السؤال {k + 1} من {ids.length}</span><span>الصحيح: {score}</span></div>
-        <div className="qz-bar"><i style={{ width: `${(k / ids.length) * 100}%` }} /></div>
-        <p className="qz-q">{cur!.q}</p>
+        <div className="qz-top"><span>السؤال {k + 1} من {picks.length}</span><span>الصحيح: {score}</span></div>
+        <div className="qz-bar"><i style={{ width: `${(k / picks.length) * 100}%` }} /></div>
+        <p className="qz-q">{rich(cur!.q)}</p>
         <div className="qz-opts">
-            {opts.map((o) => { const cls = !answered ? '' : o === cur!.a ? ' qz-ok' : o === pick ? ' qz-bad' : ''; return <button key={o} type="button" disabled={answered} className={'qz-btn qz-opt' + cls} onClick={() => answer(o)}>{o}</button>; })}
+            {opts.map((o, oi) => { const cls = !answered ? '' : o === cur!.a ? ' qz-ok' : o === pick ? ' qz-bad' : ''; return <button key={`${k}-${oi}-${o}`} type="button" disabled={answered} className={'qz-btn qz-opt' + cls} onClick={() => answer(o)}>{rich(o)}</button>; })}
         </div>
-        {answered && <div className={'qz-exp ' + (pick === cur!.a ? 'qz-exp-ok' : 'qz-exp-bad')} ref={expRef}><strong>{pick === cur!.a ? 'إجابة صحيحة. ' : `إجابة خاطئة. الصواب: ${cur!.a}. `}</strong>{cur!.note}<div className="qz-src">المصدر: {cur!.src}</div></div>}
-        {answered && <button type="button" className="qz-btn qz-primary qz-next" onClick={() => { setK(k + 1); setPick(null); window.scrollTo({ top: 0 }); }}>{k + 1 === ids.length ? 'عرض النتيجة' : 'السؤال التالي'}</button>}
+        {answered && <div className={'qz-exp ' + (pick === cur!.a ? 'qz-exp-ok' : 'qz-exp-bad')} ref={expRef}><strong>{pick === cur!.a ? 'إجابة صحيحة. ' : `إجابة خاطئة. الصواب: ${cur!.a}. `}</strong>{rich(cur!.note)}<div className="qz-src">المصدر: {cur!.src}</div></div>}
+        {answered && <button type="button" className="qz-btn qz-primary qz-next" onClick={() => { setK(k + 1); setPick(null); window.scrollTo({ top: 0 }); }}>{k + 1 === picks.length ? 'عرض النتيجة' : 'السؤال التالي'}</button>}
         <button type="button" className="qz-btn qz-out" onClick={onExit}>✕ خروج إلى قائمة الباب</button>
     </Group>;
 }
 
 export function App() {
-    const [p0, s0, v0] = useLocalState('p-quran.v1', '');
-    const [p1, s1, v1] = useLocalState('p-seerah.v1', '');
-    const [p2, s2, v2] = useLocalState('p-prophets.v1', '');
-    const [p3, s3, v3] = useLocalState('p-worship.v1', '');
-    const [p4, s4, v4] = useLocalState('p-caliphs.v1', '');
-    const [p5, s5, v5] = useLocalState('p-hadith.v1', '');
-    const [p6, s6, v6] = useLocalState('p-mustknow.v1', '');
-    const P: Record<string, string> = { quran: p0, seerah: p1, prophets: p2, worship: p3, caliphs: p4, hadith: p5, mustknow: p6 };
-    const S: Record<string, (v: string) => void> = { quran: s0, seerah: s1, prophets: s2, worship: s3, caliphs: s4, hadith: s5, mustknow: s6 };
-    const ready = v0.ready && v1.ready && v2.ready && v3.ready && v4.ready && v5.ready && v6.ready;
-    const msg = [v0, v1, v2, v3, v4, v5, v6].map((v) => v.message).find((m) => m);
+    const [meta, setMeta] = useState<{ counts: Record<string, number>; ids: Record<string, string[]> } | null>(null);
+    const [store, setStore] = useState<Store | null>(null);
+    const [fatal, setFatal] = useState('');
+    const [msg, setMsg] = useState('');
     const [door, setDoor] = useState<string | null>(null);
     const [play, setPlay] = useState<{ mode: Mode; round: number } | null>(null);
     const [confirmReset, setConfirmReset] = useState(false);
     const [showAll, setShowAll] = useState(false);
     const [bye, setBye] = useState(false);
-    const quit = () => { const w: any = window; try { if (w.Android && w.Android.exitApp) { w.Android.exitApp(); return; } } catch (e) { /* ignore */ } try { w.close(); } catch (e) { /* ignore */ } setBye(true); };
-    const [NC, setNC] = useState<Record<string, number> | null>(null);
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
     const reqRef = useRef(0);
+    const depthRef = useRef(0);
+    const doorRef = useRef<string | null>(null);
+    const playRef = useRef<{ mode: Mode; round: number } | null>(null);
+    doorRef.current = door;
+    playRef.current = play;
+
     useEffect(() => {
-        fetch('data/index.json')
-            .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-            .then((j: any) => {
-                const clean: Record<string, number> = {};
-                DOORS.forEach((x) => { const v = Number(j && j[x.id]); clean[x.id] = Number.isFinite(v) && v > 0 ? Math.floor(v) : 0; });
-                if (!DOORS.some((x) => clean[x.id] > 0)) throw new Error('empty');
-                setNC(clean);
-            })
-            .catch(() => setErr('تعذر تحميل فهرس الأسئلة. أعد فتح التطبيق، ولو المشكلة استمرت أعد تثبيته.'));
+        let dead = false;
+        const get = (u: string) => fetch(u).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+        Promise.all([get('data/index.json'), get('data/ids.json').catch(() => null)]).then(([j, k]: any[]) => {
+            if (dead) return;
+            const counts: Record<string, number> = {};
+            DOORS.forEach((x) => { const v = Number(j && j[x.id]); counts[x.id] = Number.isFinite(v) && v > 0 ? Math.floor(v) : 0; });
+            if (!DOORS.some((x) => counts[x.id] > 0)) throw new Error('empty');
+            const ids: Record<string, string[]> = {};
+            DOORS.forEach((x) => {
+                const arr = k && Array.isArray(k[x.id]) ? k[x.id] : null;
+                ids[x.id] = arr && arr.length === counts[x.id] && arr.every((s: any) => typeof s === 'string') ? arr : Array.from({ length: counts[x.id] }, (_, i) => x.id + '-' + i);
+            });
+            setMeta({ counts, ids });
+        }).catch(() => { if (!dead) setFatal('تعذر تحميل فهرس الأسئلة. أعد فتح التطبيق، ولو المشكلة استمرت أعد تثبيته.'); });
+        return () => { dead = true; };
     }, []);
-    if (!NC) return <FileCard lang="ar" dir="rtl"><Header title="نور اليقين" fact={err || 'جارٍ التحميل...'} intro="" /></FileCard>;
-    const total = DOORS.reduce((a, d) => a + (NC[d.id] || 0), 0);
-    const allShields = DOORS.map((d) => shieldsFor(d.id, d.name.replace('باب ', ''), P[d.id], NC[d.id] || 0));
+
+    // Progress store: one sparse map of questionId -> '1'/'2' per door, plus append-only earned shields.
+    useEffect(() => {
+        if (!meta) return;
+        const s: Store = { p: {}, sh: {} };
+        DOORS.forEach((d) => {
+            const ids = meta.ids[d.id];
+            let m: PMap = {};
+            const parsed = (() => { const raw = lsGet('p2.' + d.id); if (raw === null) return null; try { return JSON.parse(raw); } catch { return undefined; } })();
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                Object.keys(parsed).forEach((k) => { if (parsed[k] === '1' || parsed[k] === '2') m[k] = parsed[k]; });
+            } else {
+                if (parsed === undefined) lsSet('p2.' + d.id + '.bak', lsGet('p2.' + d.id) || '');
+                const old = lsGet('p-' + d.id + '.v1');
+                if (old !== null) {
+                    let legacy: any = null;
+                    try { legacy = JSON.parse(old); } catch { legacy = null; }
+                    if (typeof legacy === 'string' && /^[012]*$/.test(legacy)) {
+                        for (let i = 0; i < legacy.length && i < ids.length; i++) if (legacy[i] === '1' || legacy[i] === '2') m[ids[i]] = legacy[i];
+                        lsSet('p2.' + d.id, JSON.stringify(m));
+                    }
+                }
+            }
+            s.p[d.id] = m;
+            let rec: Rec = { m: 0, d: 0 };
+            const rawSh = lsGet('sh.' + d.id);
+            if (rawSh !== null) { try { const o = JSON.parse(rawSh); if (o && typeof o.m === 'number') rec = { m: o.m, d: o.d ? 1 : 0 }; } catch { /* ignore */ } }
+            s.sh[d.id] = rec;
+        });
+        setStore(s);
+    }, [meta]);
+
+    const saveDoor = (d: string, m: PMap) => {
+        if (!lsSet('p2.' + d, JSON.stringify(m))) setMsg('تعذر حفظ التقدم على هذا المتصفح. وفّر مساحة أو افتح التطبيق من المتصفح.');
+    };
+    const setProg = (d: string, m: PMap) => {
+        setStore((prev) => {
+            if (!prev) return prev;
+            const ids = meta!.ids[d];
+            const { c, left } = countMap(m, ids);
+            const rec = nextRec(prev.sh[d] || { m: 0, d: 0 }, c, left, ids.length);
+            saveDoor(d, m);
+            if (rec.m !== (prev.sh[d] || { m: 0 }).m || rec.d !== (prev.sh[d] || { d: 0 }).d) lsSet('sh.' + d, JSON.stringify(rec));
+            return { p: { ...prev.p, [d]: m }, sh: { ...prev.sh, [d]: rec } };
+        });
+    };
+    const resetDoor = (d: string) => {
+        saveDoor(d, {});
+        lsSet('sh.' + d, JSON.stringify({ m: 0, d: 0 }));
+        setStore((prev) => (prev ? { p: { ...prev.p, [d]: {} }, sh: { ...prev.sh, [d]: { m: 0, d: 0 } } } : prev));
+    };
+    const applyRestore = (maps: Record<string, PMap>) => {
+        setStore((prev) => {
+            if (!prev) return prev;
+            const p = { ...prev.p }, sh = { ...prev.sh };
+            Object.keys(maps).forEach((d) => {
+                const ids = meta!.ids[d];
+                if (!ids) return;
+                const clean: PMap = {};
+                ids.forEach((qid) => { const v = maps[d][qid]; if (v === '1' || v === '2') clean[qid] = v; });
+                p[d] = clean; saveDoor(d, clean);
+                const { c, left } = countMap(clean, ids);
+                sh[d] = nextRec(prev.sh[d] || { m: 0, d: 0 }, c, left, ids.length);
+                lsSet('sh.' + d, JSON.stringify(sh[d]));
+            });
+            return { p, sh };
+        });
+    };
+
+    // Back button / Android back: one history entry per level so it returns instead of closing the app.
+    const pushLevel = () => { try { history.pushState({ n: depthRef.current + 1 }, ''); depthRef.current++; } catch { /* ignore */ } };
+    const backLevel = () => { if (depthRef.current > 0) { try { history.back(); return; } catch { /* ignore */ } } setPlay(null); setDoor(null); };
+    useEffect(() => {
+        const onPop = () => {
+            depthRef.current = Math.max(0, depthRef.current - 1);
+            if (playRef.current) { setPlay(null); setErr(''); setBusy(false); return; }
+            if (doorRef.current) { setDoor(null); setConfirmReset(false); setErr(''); setBusy(false); }
+        };
+        window.addEventListener('popstate', onPop);
+        return () => window.removeEventListener('popstate', onPop);
+    }, []);
+
+    if (!meta || !store) return <FileCard lang="ar" dir="rtl"><Header title="نور اليقين" fact={fatal || 'جارٍ التحميل...'} intro="" /></FileCard>;
+
+    const quit = () => { const w: any = window; try { if (w.Android && w.Android.exitApp) { w.Android.exitApp(); return; } } catch { /* ignore */ } try { w.close(); } catch { /* ignore */ } setBye(true); };
+    const total = DOORS.reduce((a, d) => a + (meta.counts[d.id] || 0), 0);
+    const allShields = DOORS.map((d) => shieldsFor(d.id, d.name.replace('باب ', ''), store.p[d.id] || {}, meta.ids[d.id], store.sh[d.id] || { m: 0, d: 0 }));
     const earnedCount = allShields.reduce((a, s) => a + s.earned.size, 0), shieldTotal = allShields.reduce((a, s) => a + s.all.length, 0);
     const d = door ? DOORS.find((x) => x.id === door)! : null;
 
     let body: React.ReactNode;
     if (d && play) {
-        body = <Play key={play.round} id={d.id} name={d.name.replace('باب ', '')} mode={play.mode} prog={P[d.id]} setProg={S[d.id]} onExit={() => setPlay(null)} onAgain={() => setPlay({ mode: play.mode, round: play.round + 1 })} />;
+        body = <Play key={play.round} id={d.id} name={d.name.replace('باب ', '')} mode={play.mode} ids={meta.ids[d.id]} prog={store.p[d.id] || {}} setProg={(m) => setProg(d.id, m)} onExit={() => backLevel()} onAgain={() => setPlay({ mode: play.mode, round: play.round + 1 })} />;
     } else if (d) {
-        const n = NC[d.id] || 0, c = counts(P[d.id], n), sh = shieldsFor(d.id, d.name.replace('باب ', ''), P[d.id], n);
+        const ids = meta.ids[d.id], n = ids.length, c = countMap(store.p[d.id] || {}, ids), sh = allShields[DOORS.indexOf(d)];
         const go = (mode: Mode) => {
             const my = ++reqRef.current;
             setBusy(true); setErr('');
             loadDoor(d.id).then(() => {
                 if (my !== reqRef.current) return;
-                setBusy(false); setPlay({ mode, round: Date.now() });
+                setBusy(false); pushLevel(); setPlay({ mode, round: Date.now() });
             }).catch(() => {
                 if (my !== reqRef.current) return;
                 setBusy(false); setErr('تعذر تحميل أسئلة هذا الباب. أعد فتح التطبيق، ولو المشكلة استمرت أعد تثبيته.');
             });
         };
         body = <Group label={d.name} heading>
-            <button type="button" className="qz-btn qz-back" onClick={() => { reqRef.current++; setDoor(null); setConfirmReset(false); }}>← رجوع إلى كل الأبواب</button>
+            <button type="button" className="qz-btn qz-back" onClick={() => backLevel()}>← رجوع إلى كل الأبواب</button>
             <div className="qz-stats"><div><b>{c.c}</b>صحيح</div><div><b>{c.w}</b>خطأ</div><div><b>{c.left}</b>متبقي</div></div>
             <div className="qz-bar"><i style={{ width: `${pct(c.c + c.w, n)}%` }} /></div>
-            <button type="button" className="qz-btn qz-primary" disabled={!ready || c.left === 0} onClick={() => go('next')}>▶ تابع من حيث وقفت (10 أسئلة)</button>
-            <button type="button" className="qz-btn qz-primary" disabled={!ready} onClick={() => go('rand')}>🎲 تدريب عشوائي (10)</button>
-            <button type="button" className="qz-btn qz-primary" disabled={!ready} onClick={() => go('exam')}>📝 اختبار ({Math.min(30, n)} سؤال)</button>
-            <button type="button" className="qz-btn qz-primary" disabled={!ready || c.w === 0} onClick={() => go('wrong')}>🔁 أعد أسئلتي الخاطئة ({c.w})</button>
+            <button type="button" className="qz-btn qz-primary" disabled={busy || c.left === 0} onClick={() => go('next')}>▶ تابع من حيث وقفت (10 أسئلة)</button>
+            <button type="button" className="qz-btn qz-primary" disabled={busy} onClick={() => go('rand')}>🎲 تدريب عشوائي (10)</button>
+            <button type="button" className="qz-btn qz-primary" disabled={busy} onClick={() => go('exam')}>📝 اختبار ({Math.min(30, n)} سؤال)</button>
+            <button type="button" className="qz-btn qz-primary" disabled={busy || c.w === 0} onClick={() => go('wrong')}>🔁 أعد أسئلتي الخاطئة ({c.w})</button>
             <h3 className="qz-h">دروع هذا الباب ({sh.earned.size} من {sh.all.length})</h3>
             <div className="qz-shields">{sh.all.map((s) => <ShieldIcon key={s.key} s={s} on={sh.earned.has(s.key)} />)}</div>
             {!confirmReset ? <button type="button" className="qz-btn qz-danger" onClick={() => setConfirmReset(true)}>↺ إعادة الباب من الأول</button>
                 : <><p className="qz-msg">سيُمسح تقدمك في هذا الباب (الدروع التي حصلت عليها ستُقفل حتى تعيد الإنجاز). متأكد؟</p>
-                    <button type="button" className="qz-btn qz-primary" onClick={() => { S[d.id](''); setConfirmReset(false); }}>نعم، امسح وابدأ من جديد</button>
+                    <button type="button" className="qz-btn qz-primary" onClick={() => { resetDoor(d.id); setConfirmReset(false); }}>نعم، امسح وابدأ من جديد</button>
                     <button type="button" className="qz-btn" onClick={() => setConfirmReset(false)}>إلغاء</button></>}
-            <button type="button" className="qz-btn qz-out" onClick={() => { reqRef.current++; setDoor(null); setConfirmReset(false); }}>← رجوع للأبواب</button>
+            <button type="button" className="qz-btn qz-out" onClick={() => backLevel()}>← رجوع للأبواب</button>
         </Group>;
     } else {
+        const earnedList: React.ReactNode[] = [];
+        DOORS.forEach((x, i) => allShields[i].all.forEach((s) => { if (allShields[i].earned.has(s.key)) earnedList.push(<ShieldIcon key={s.key} s={s} on />); }));
         body = <>
             <Group label="اختر الباب" heading>
                 <div className="qz-doors">
-                    {DOORS.map((x) => { const n = NC[x.id] || 0, c = counts(P[x.id], n); return <button key={x.id} type="button" className="qz-btn qz-door" onClick={() => { reqRef.current++; setDoor(x.id); }}><span className="qz-dn"><em>{ICON[x.id]}</em>{x.name}</span><small>{n} سؤال · أنجزت {c.c + c.w} · صحيح {c.c} · {pct(c.c + c.w, n)}%</small><div className="qz-bar"><i style={{ width: `${pct(c.c + c.w, n)}%` }} /></div></button>; })}
+                    {DOORS.map((x) => { const ids = meta.ids[x.id], n = ids.length, c = countMap(store.p[x.id] || {}, ids); return <button key={x.id} type="button" className="qz-btn qz-door" onClick={() => { pushLevel(); setDoor(x.id); }}><span className="qz-dn"><em>{ICON[x.id]}</em>{x.name}</span><small>{n} سؤال · أنجزت {c.c + c.w} · صحيح {c.c} · {pct(c.c + c.w, n)}%</small><div className="qz-bar"><i style={{ width: `${pct(c.c + c.w, n)}%` }} /></div></button>; })}
                 </div>
             </Group>
             <Group label={`ملفي الشخصي: ${earnedCount} من ${shieldTotal} درعًا`} heading>
-                {earnedCount === 0 ? <p className="qz-msg">أجب على أسئلة لتحصل على أول درع.</p> : <div className="qz-shields">{DOORS.flatMap((x, i) => allShields[i].all.filter((s) => allShields[i].earned.has(s.key)).map((s) => <ShieldIcon key={s.key} s={s} on />))}</div>}
+                {earnedCount === 0 ? <p className="qz-msg">أجب على أسئلة لتحصل على أول درع.</p> : <div className="qz-shields">{earnedList}</div>}
                 <button type="button" className="qz-btn qz-link" onClick={() => setShowAll(!showAll)}>{showAll ? 'إخفاء كل الدروع' : 'عرض كل الدروع (المقفلة أيضًا)'}</button>
                 {showAll && DOORS.map((x, i) => <div key={x.id}><h3 className="qz-h">{x.name}</h3><div className="qz-shields">{allShields[i].all.map((s) => <ShieldIcon key={s.key} s={s} on={allShields[i].earned.has(s.key)} />)}</div></div>)}
             </Group>
             <Group label="نسخة احتياطية لتقدمك" heading>
-                <Backup ids={DOORS.map((x) => x.id)} names={Object.fromEntries(DOORS.map((x) => [x.id, x.name]))} P={P} S={S} Copy={CopyButton} lens={NC} />
+                <Backup doors={DOORS.map((x) => ({ id: x.id, ids: meta.ids[x.id] }))} names={DOORS.reduce((a, x) => { a[x.id] = x.name; return a; }, {} as Record<string, string>)} P={store.p} apply={applyRestore} Copy={CopyButton} version={VERSION} />
             </Group>
             <button type="button" className="qz-btn qz-out" onClick={quit}>⏻ خروج من اللعبة</button>
             {bye && <p className="qz-msg">تقدمك محفوظ. يمكنك إغلاق التطبيق الآن من زر الرجوع أو الصفحة الرئيسية في هاتفك.</p>}
@@ -214,4 +319,4 @@ export function App() {
         {body}
         <Closing>الأسئلة مبنية على نص المصحف (رواية حفص) وصحيح البخاري على sunnah.com وفتاوى ابن باز على binbaz.org.sa وفتاوى ابن عثيمين على old.binothaimeen.net وتصنيف السور على alquran.cloud وعلى مصادر مذكورة تحت كل سؤال، ولم تُراجع من عالم متخصص. ارجع لأهل العلم في أي مسألة شرعية.<br />إعداد: Abdallah Ghareeb</Closing>
     </FileCard>;
-}
+        }
