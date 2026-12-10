@@ -58,7 +58,9 @@ Android WebView wrapper, package `com.noor.yaqeen`, loads `assets/` from `https:
 
 **Signing key (important for updates):** the APK must be signed with the SAME keystore as versions 1.7, 1.8, 1.9 and 1.10 (`com.noor.yaqeen`), otherwise Android refuses to install it over an existing copy and every user loses their progress. The keystore and its passwords are kept privately outside this repo and are never committed here. Also raise `versionCode`/`versionName` for each build (this release is `versionName 1.11.0`).
 
-**Building a new APK:** take the current `assets/` folder from this repo, drop it into the Android wrapper project, bump the version, build, and sign with the existing key. This repo ships the web assets only; the Android wrapper project itself is not published here yet.
+**Download:** the signed APK for each version is attached to its GitHub release under **Assets** (for example `noor-alyaqeen-v1.11.0.apk`, `versionCode 12`). The signing key and keystore are never published here.
+
+**Building a new APK:** take the current `assets/` folder from this repo, drop it into the Android wrapper project, bump the version, build, and sign with the existing key. The Android wrapper project itself is not published here yet.
 
 ## Sources
 Each question has a source line (Quran text via api.alquran.cloud, sunnah.com, binbaz.org.sa, shamela.ws Al-Bidaya wa'l-Nihaya and Al-Raheeq, uploaded books). No Wikipedia. Questions were checked against the cited pages by script, not by a scholar.
@@ -74,11 +76,15 @@ What was checked in 1.11.0, and what was not:
 
 ## تحميل اللعبة (Download)
 
-**الكود المصدري:** أحدث إصدار في صفحة [Releases](../../releases). المستودع لا يحتوي على ملف APK ولا على مفتاح التوقيع.
+**الكود المصدري:** أحدث إصدار في صفحة [Releases](../../releases).
+
+**تحميل الـ APK:** الملف الموقّع موجود في قسم **Assets** داخل صفحة الإصدار (مثلًا `noor-alyaqeen-v1.11.0.apk`). المستودع لا يحتوي على مفتاح التوقيع ولا على الـ keystore.
 
 **لتثبيت اللعبة على أندرويد:** يُبنى الـ APK من مجلد `assets/` في هذا المستودع ويُوقّع بالمفتاح الأصلي نفسه (`com.noor.yaqeen`)، ثم يُثبَّت على الهاتف (قد يطلب الهاتف السماح بالتثبيت من مصادر غير معروفة).
 
-**Source:** the latest release is on the [Releases](../../releases) page. The repository contains no APK and no signing key. To install on Android, build the wrapper from `assets/` and sign it with the same key.
+**Source:** the latest release is on the [Releases](../../releases) page.
+
+**APK:** the signed APK is attached to the release under **Assets**. The repository never contains the signing key or the keystore.
 
 ## المؤلف (Author)
 
