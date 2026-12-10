@@ -1,6 +1,6 @@
 {
   "name": "noor-alyaqeen",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Noor Al-Yaqeen - Arabic Islamic quiz web app (the assets folder shipped inside the Android APK)",
   "private": true,
   "scripts": {
