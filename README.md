@@ -7,7 +7,7 @@ Arabic Islamic quiz, 4,959 sourced questions in 7 doors (Quran, Hadith, Worship,
 
 ## Layout
 - `assets/`  Ready-to-ship web app (the APK's assets folder): index.html, init.js, app.js, app.css, sw.js, manifest.webmanifest, data/*.json (questions, one file per door, plus `index.json` and `ids.json`), fonts/, icons.
-  - `sw.js` is a cache-first service worker (`nq-v1.11.1`) so the web version works offline. `init.js` registers it for the web and *unregisters* it inside the Android WebView (`window.Android`, `file:`, `; wv)` user agent), so an APK never fights an old cached worker.
+  - `sw.js` is a cache-first service worker (`nq-v1.11.1-web2`) so the web version works offline. `init.js` registers it for the web and *unregisters* it inside the Android WebView (`window.Android`, `file:`, `; wv)` user agent), so an APK never fights an old cached worker.
   - `index.html` carries a Content-Security-Policy meta tag, a manifest link and an apple-touch-icon; all script is external (`init.js`), no inline script.
 - `app/`  Source of the web app that builds `assets/app.js` and `app.css`. React + esbuild. Questions are loaded at runtime from `assets/data/*.json`, which are not in `app/src`.
   - Build: `cd app && npm install && npm run build`. `npm run check` validates the question bank before a build (it runs inside `build`).
