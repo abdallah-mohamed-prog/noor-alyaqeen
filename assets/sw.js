@@ -1,11 +1,18 @@
 /* Offline cache for the web version only. The APK ships its files locally and removes this worker. */
-var CACHE = 'nq-v1.11.1-web4';
-var CORE = ['./', 'index.html', 'app.js', 'app.css', 'init.js', 'manifest.webmanifest', 'logo.svg', 'icon-192.png', 'icon-512.png', 'data/index.json', 'data/ids.json'];
+var CACHE = 'nq-v1.11.1-web5';
+var CORE = ['./', 'index.html', 'app.js', 'app.css', 'init.js', 'manifest.webmanifest', 'logo.svg', 'icon-192.png', 'icon-512.png',
+    'data/index.json', 'data/ids.json', 'data/quran.json', 'data/hadith.json', 'data/seerah.json', 'data/prophets.json',
+    'data/worship.json', 'data/caliphs.json', 'data/mustknow.json',
+    'fonts/amiri-quran-ar.woff2', 'fonts/amiri-quran-lat.woff2'];
+/* Files whose absence means the game cannot work offline: a failure here must fail the install. */
+var REQUIRED = ['index.html', 'app.js', 'app.css', 'data/index.json', 'data/ids.json'];
 
 self.addEventListener('install', function (e) {
     e.waitUntil(caches.open(CACHE).then(function (c) {
         return Promise.all(CORE.map(function (u) {
-            return c.add(new Request(u, { cache: 'reload' })).catch(function () { /* a missing optional file must not break install */ });
+            var r = new Request(u, { cache: 'reload' });
+            if (REQUIRED.indexOf(u) >= 0) return c.add(r);
+            return c.add(r).catch(function () { /* optional file: a miss must not break install */ });
         }));
     }).then(function () { return self.skipWaiting(); }));
 });
