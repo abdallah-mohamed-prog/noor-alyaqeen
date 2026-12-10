@@ -103,6 +103,7 @@ h1, h2 { color: var(--g1); }
 /* Desktop layout: real PC layout, mobile untouched (rules apply at >=1024px only) */
 @media (min-width:1024px){
   .card{max-width:1120px;padding:34px 44px 64px}
+  h1{text-align:center}
   #root > *{max-width:1120px}
   .qz-logo{margin:0 0 18px}
   .qz-logo img{width:112px;height:112px;border-radius:26px}
