@@ -3,7 +3,7 @@ import { Closing, FileCard, Group, Header, CopyButton, lsGet, lsSet } from './sh
 import { Backup, PMap } from './backup';
 import { DOORS } from './doors';
 
-export const VERSION = '1.11.0';
+export const VERSION = '1.11.1';
 type Item = { q: string; a: string; w: string[]; note: string; src: string };
 type Rec = { m: number; d: number };
 type Store = { p: Record<string, PMap>; sh: Record<string, Rec> };
@@ -66,9 +66,9 @@ const ICON: Record<string, string> = { quran: '📖', seerah: '🕌', prophets: 
 const PRAISE = (s: number, n: number) => n === 0 ? '' : s / n >= 0.9 ? 'ما شاء الله، ممتاز!' : s / n >= 0.7 ? 'جيد جدًا، استمر.' : s / n >= 0.5 ? 'جيد، وراجع أخطاءك بالأسفل.' : 'لا بأس، المراجعة تثبّت المعلومة.';
 const MODE_LABEL: Record<Mode, string> = { next: 'متابعة', rand: 'تدريب عشوائي', exam: 'اختبار', wrong: 'مراجعة أخطائي' };
 
-function Play({ id, name, mode, ids, prog, setProg, onExit, onAgain }: { id: string; name: string; mode: Mode; ids: string[]; prog: PMap; setProg: (v: PMap) => void; onExit: () => void; onAgain: () => void }) {
+function Play({ id, name, mode, ids, prog, rec, setProg, onExit, onAgain }: { id: string; name: string; mode: Mode; ids: string[]; prog: PMap; rec: Rec; setProg: (v: PMap) => void; onExit: () => void; onAgain: () => void }) {
     const list = LISTS[id], n = ids.length;
-    const [startEarned] = useState<Set<string>>(() => shieldsFor(id, name, prog, ids, { m: 0, d: 0 }).earned);
+    const [startEarned] = useState<Set<string>>(() => shieldsFor(id, name, prog, ids, rec).earned);
     const [picks] = useState<number[]>(() => {
         const all = ids.map((_, i) => i);
         if (mode === 'next') return shuffle(all.filter((i) => stateOf(prog, ids[i]) === '0')).slice(0, 10);
@@ -105,7 +105,7 @@ function Play({ id, name, mode, ids, prog, setProg, onExit, onAgain }: { id: str
     }
     if (k >= picks.length) {
         const c = countMap(prog, ids);
-        const d = shieldsFor(id, name, prog, ids, { m: 0, d: 0 });
+        const d = shieldsFor(id, name, prog, ids, rec);
         const fresh = d.all.filter((s) => d.earned.has(s.key) && !startEarned.has(s.key));
         return <Group label={name} heading>
             <div className="qz-score">{score} من {picks.length}</div>
@@ -242,6 +242,7 @@ export function App() {
     useEffect(() => {
         const onPop = () => {
             depthRef.current = Math.max(0, depthRef.current - 1);
+            reqRef.current++;
             if (playRef.current) { setPlay(null); setErr(''); setBusy(false); return; }
             if (doorRef.current) { setDoor(null); setConfirmReset(false); setErr(''); setBusy(false); }
         };
@@ -259,7 +260,7 @@ export function App() {
 
     let body: React.ReactNode;
     if (d && play) {
-        body = <Play key={play.round} id={d.id} name={d.name.replace('باب ', '')} mode={play.mode} ids={meta.ids[d.id]} prog={store.p[d.id] || {}} setProg={(m) => setProg(d.id, m)} onExit={() => backLevel()} onAgain={() => setPlay({ mode: play.mode, round: play.round + 1 })} />;
+        body = <Play key={play.round} id={d.id} name={d.name.replace('باب ', '')} mode={play.mode} ids={meta.ids[d.id]} prog={store.p[d.id] || {}} rec={store.sh[d.id] || { m: 0, d: 0 }} setProg={(m) => setProg(d.id, m)} onExit={() => backLevel()} onAgain={() => setPlay({ mode: play.mode, round: play.round + 1 })} />;
     } else if (d) {
         const ids = meta.ids[d.id], n = ids.length, c = countMap(store.p[d.id] || {}, ids), sh = allShields[DOORS.indexOf(d)];
         const go = (mode: Mode) => {
@@ -267,7 +268,7 @@ export function App() {
             setBusy(true); setErr('');
             loadDoor(d.id).then(() => {
                 if (my !== reqRef.current) return;
-                setBusy(false); pushLevel(); setPlay({ mode, round: Date.now() });
+                setBusy(false); pushLevel(); setPlay({ mode, round: Date.now() }); try { window.scrollTo(0, 0); } catch { /* ignore */ }
             }).catch(() => {
                 if (my !== reqRef.current) return;
                 setBusy(false); setErr('تعذر تحميل أسئلة هذا الباب. أعد فتح التطبيق، ولو المشكلة استمرت أعد تثبيته.');
@@ -295,7 +296,7 @@ export function App() {
         body = <>
             <Group label="اختر الباب" heading>
                 <div className="qz-doors">
-                    {DOORS.map((x) => { const ids = meta.ids[x.id], n = ids.length, c = countMap(store.p[x.id] || {}, ids); return <button key={x.id} type="button" className="qz-btn qz-door" onClick={() => { pushLevel(); setDoor(x.id); }}><span className="qz-dn"><em>{ICON[x.id]}</em>{x.name}</span><small>{n} سؤال · أنجزت {c.c + c.w} · صحيح {c.c} · {pct(c.c + c.w, n)}%</small><div className="qz-bar"><i style={{ width: `${pct(c.c + c.w, n)}%` }} /></div></button>; })}
+                    {DOORS.map((x) => { const ids = meta.ids[x.id], n = ids.length, c = countMap(store.p[x.id] || {}, ids); return <button key={x.id} type="button" className="qz-btn qz-door" onClick={() => { pushLevel(); setDoor(x.id); try { window.scrollTo(0, 0); } catch { /* ignore */ } }}><span className="qz-dn"><em>{ICON[x.id]}</em>{x.name}</span><small>{n} سؤال · أنجزت {c.c + c.w} · صحيح {c.c} · {pct(c.c + c.w, n)}%</small><div className="qz-bar"><i style={{ width: `${pct(c.c + c.w, n)}%` }} /></div></button>; })}
                 </div>
             </Group>
             <Group label={`ملفي الشخصي: ${earnedCount} من ${shieldTotal} درعًا`} heading>
