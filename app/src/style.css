@@ -127,6 +127,7 @@ h1, h2 { color: var(--g1); }
   .qz-top{font-size:15px}
   .qz-shields{grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:12px}
   .qz-score{font-size:76px}
-  .qz-btn{min-height:56px}
-  .qz-exit,.qz-back,.qz-out,.qz-next{max-width:880px;margin-inline:auto}
+  .qz-exit,.qz-back,.qz-out,.qz-next{display:block;max-width:880px;margin-inline:auto}
+  .qz-exit{width:auto}
+  .qz-top,.qz-bar,.qz-stats,.qz-msg,.qz-rev,.qz-q2{max-width:880px;margin-inline:auto}
 }
