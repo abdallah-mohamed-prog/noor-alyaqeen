@@ -30,4 +30,5 @@
   .qz-exit,.qz-back,.qz-out,.qz-next{display:block;max-width:880px;margin-inline:auto}
   .qz-exit{width:auto}
   .qz-top,.qz-bar,.qz-stats,.qz-msg,.qz-rev,.qz-q2{max-width:880px;margin-inline:auto}
+  .qz-q{box-sizing:border-box}
 }
