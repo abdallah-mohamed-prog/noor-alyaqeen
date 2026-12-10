@@ -99,3 +99,32 @@ h1, h2 { color: var(--g1); }
 .qz-door small { font-size: 14px; color: var(--mute); }
 .qz-ta { width: 100%; box-sizing: border-box; font: 13px/1.4 monospace; padding: 10px; border: 1px solid #c9c7c8; border-radius: 4px; background: #fff; color: #251f21; margin-top: 8px; resize: vertical; }
 .qz-bk { margin: 8px 0; }
+
+/* Desktop layout: real PC layout, mobile untouched (rules apply at >=1024px only) */
+@media (min-width:1024px){
+  .card{max-width:1120px;padding:34px 44px 64px}
+  .qz-logo{margin:0 0 18px}
+  .qz-logo img{width:112px;height:112px;border-radius:26px}
+  h1{font-size:36px}
+  h2{font-size:24px}
+  .qz-msg{font-size:18px}
+  .qz-doors{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+  .qz-door{min-height:104px;padding:20px}
+  .qz-dn{font-size:22px}
+  .qz-dn em{font-size:34px;width:46px}
+  .qz-door small{font-size:15px}
+  .qz-stats{gap:16px}
+  .qz-stats div{padding:14px;font-size:14px}
+  .qz-stats b{font-size:30px}
+  .qz-q{font-size:27px;max-width:880px;margin-inline:auto}
+  .qz-q2{max-width:880px}
+  .qz-opts{max-width:880px;margin-inline:auto}
+  .qz-opt{font-size:19px;min-height:60px}
+  .qz-exp{max-width:880px;margin-inline:auto}
+  .qz-rev{max-width:880px}
+  .qz-top{font-size:15px}
+  .qz-shields{grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:12px}
+  .qz-score{font-size:76px}
+  .qz-btn{min-height:56px}
+  .qz-exit,.qz-back,.qz-out,.qz-next{max-width:880px;margin-inline:auto}
+}
