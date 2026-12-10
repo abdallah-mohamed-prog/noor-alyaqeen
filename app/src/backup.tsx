@@ -1,59 +1,137 @@
 import React, { useState } from 'react';
 
-const A = 'abc';
+// Progress model: per door a sparse map of questionId -> '1' (right) or '2' (wrong).
+export type PMap = Record<string, '1' | '2'>;
+export type DoorIds = { id: string; ids: string[] };
+
 const MAX_CODE_LEN = 20000;
-const MAX_RUN = 5000;
-const rle = (s: string) => { s = s.replace(/0+$/, ''); let o = ''; for (let i = 0; i < s.length;) { let j = i; while (j < s.length && s[j] === s[i]) j++; o += A[+s[i]] + (j - i); i = j; } return o; };
-const unrle = (s: string) => { let o = ''; const re = /([abc])(\d{1,7})/g; let m: RegExpExecArray | null; while ((m = re.exec(s))) { const n = Math.min(+m[2], MAX_RUN); if (n > 0) o += String(A.indexOf(m[1])).repeat(n); if (o.length >= MAX_CODE_LEN) break; } return o; };
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const chk = (s: string) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 65521; return h.toString(16).padStart(4, '0'); };
 const chk2 = (s: string) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
-const trim = (p: string, n?: number) => (n && n > 0 ? p.slice(0, n) : p);
 
-export function makeCode(ids: string[], P: Record<string, string>, lens?: Record<string, number>): string {
-    const body = ids.map((id) => id + ':' + rle(trim(P[id] || '', lens && lens[id]))).join(';');
-    return 'NQ2.' + body + '.' + chk2(body);
+// 2 bits per question, four questions per byte, then base64. Keeps the code near 1700 characters for the whole bank.
+function pack(states: number[]): string {
+    const bytes: number[] = [];
+    for (let i = 0; i < states.length; i += 4) bytes.push(((states[i] || 0) << 6) | ((states[i + 1] || 0) << 4) | ((states[i + 2] || 0) << 2) | (states[i + 3] || 0));
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 3) {
+        const b0 = bytes[i], b1 = i + 1 < bytes.length ? bytes[i + 1] : -1, b2 = i + 2 < bytes.length ? bytes[i + 2] : -1;
+        s += B64[b0 >> 2];
+        s += B64[((b0 & 3) << 4) | (b1 < 0 ? 0 : b1 >> 4)];
+        if (b1 < 0) break;
+        s += B64[((b1 & 15) << 2) | (b2 < 0 ? 0 : b2 >> 6)];
+        if (b2 < 0) break;
+        s += B64[b2 & 63];
+    }
+    return s;
 }
-export function parseCode(raw: string, ids: string[], lens?: Record<string, number>): Record<string, string> | string {
+function unpack(s: string, n: number): number[] {
+    const bytes: number[] = [];
+    for (let i = 0; i < s.length; i += 4) {
+        const c0 = B64.indexOf(s[i]), c1 = B64.indexOf(s[i + 1]), c2 = B64.indexOf(s[i + 2]), c3 = B64.indexOf(s[i + 3]);
+        if (c0 < 0) break;
+        bytes.push((c0 << 2) | ((c1 < 0 ? 0 : c1) >> 4));
+        if (c1 >= 0 && c2 >= 0) bytes.push(((c1 & 15) << 4) | (c2 >> 2));
+        if (c2 >= 0 && c3 >= 0) bytes.push(((c2 & 3) << 6) | c3);
+    }
+    const out: number[] = [];
+    for (let i = 0; i < bytes.length && out.length < n; i++) out.push((bytes[i] >> 6) & 3, (bytes[i] >> 4) & 3, (bytes[i] >> 2) & 3, bytes[i] & 3);
+    return out.slice(0, n);
+}
+
+export function makeCode(doors: DoorIds[], P: Record<string, PMap>, version: string): string {
+    const body = doors.map((d) => {
+        const m = P[d.id] || {};
+        const states = d.ids.map((qid) => { const v = m[qid]; return v === '1' ? 1 : v === '2' ? 2 : 0; });
+        return d.id + ':' + pack(states);
+    }).join(';');
+    return 'NQ3.' + version + '.' + body + '.' + chk2(version + body);
+}
+
+const isPMap = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export function parseCode(raw: string, doors: DoorIds[]): { maps: Record<string, PMap>; version: string } | string {
     const t = raw.replace(/\s+/g, '');
     if (t.length > MAX_CODE_LEN) return 'الكود أطول من اللازم. تأكد أنك نسخته كاملًا من غير أي زيادة.';
-    const m = /^NQ([12])\.([a-z]+:[abc0-9]*(?:;[a-z]+:[abc0-9]*)*)\.([0-9a-f]{4,8})$/.exec(t);
-    if (!m) return 'الكود غير صحيح. انسخه كاملًا من أوله (يبدأ بـ NQ1 أو NQ2) إلى آخره.';
-    const good = m[1] === '1' ? chk(m[2]) === m[3] : chk2(m[2]) === m[3];
-    if (!good) return 'الكود ناقص أو متغير. انسخه مرة أخرى كاملًا.';
-    const out: Record<string, string> = {};
-    m[2].split(';').forEach((part) => {
-        const k = part.indexOf(':');
-        if (k < 0) return;
-        const id = part.slice(0, k);
-        if (ids.indexOf(id) < 0) return;
-        const p = trim(unrle(part.slice(k + 1)), lens && lens[id]);
-        if (p) out[id] = p;
-    });
-    if (Object.keys(out).length === 0) return 'الكود مش فيه تقدم محفوظ.';
-    return out;
+    const byId: Record<string, string[]> = {};
+    doors.forEach((d) => { byId[d.id] = d.ids; });
+
+    // Current format: NQ3.<version>.<door:base64;...>.<checksum>
+    const m3 = /^NQ3\.([0-9A-Za-z._-]{1,16})\.([a-z]+:[A-Za-z0-9+/]*(?:;[a-z]+:[A-Za-z0-9+/]*)*)\.([0-9a-f]{8})$/.exec(t);
+    if (m3) {
+        if (chk2(m3[1] + m3[2]) !== m3[3]) return 'الكود ناقص أو متغير. انسخه مرة أخرى كاملًا.';
+        const maps: Record<string, PMap> = {};
+        m3[2].split(';').forEach((part) => {
+            const k = part.indexOf(':');
+            if (k < 0) return;
+            const door = part.slice(0, k), ids = byId[door];
+            if (!ids) return;
+            const states = unpack(part.slice(k + 1), ids.length);
+            const m: PMap = {};
+            for (let i = 0; i < ids.length; i++) { const s = states[i]; if (s === 1) m[ids[i]] = '1'; else if (s === 2) m[ids[i]] = '2'; }
+            if (Object.keys(m).length) maps[door] = m;
+        });
+        if (Object.keys(maps).length === 0) return 'الكود مش فيه تقدم محفوظ.';
+        return { maps, version: m3[1] };
+    }
+
+    // Older formats: NQ1/NQ2 carry one character per question in the old file order.
+    const m2 = /^NQ([12])\.([a-z]+:[abc0-9]*(?:;[a-z]+:[abc0-9]*)*)\.([0-9a-f]{4,8})$/.exec(t);
+    if (m2) {
+        const good = m2[1] === '1' ? chk(m2[2]) === m2[3] : chk2(m2[2]) === m2[3];
+        if (!good) return 'الكود ناقص أو متغير. انسخه مرة أخرى كاملًا.';
+        const maps: Record<string, PMap> = {};
+        m2[2].split(';').forEach((part) => {
+            const k = part.indexOf(':');
+            if (k < 0) return;
+            const door = part.slice(0, k), ids = byId[door];
+            if (!ids) return;
+            const p = part.slice(k + 1).replace(/([abc])(\d{1,7})/g, (_x: string, ch: string, n: string) => { const c = '012'[('abc'.indexOf(ch))] || '0'; return c.repeat(Math.min(+n, 5000)); });
+            const m: PMap = {};
+            for (let i = 0; i < p.length && i < ids.length; i++) { if (p[i] === '1') m[ids[i]] = '1'; else if (p[i] === '2') m[ids[i]] = '2'; }
+            if (Object.keys(m).length) maps[door] = m;
+        });
+        if (Object.keys(maps).length === 0) return 'الكود مش فيه تقدم محفوظ.';
+        return { maps, version: 'NQ' + m2[1] };
+    }
+
+    return 'الكود غير صحيح. انسخه كاملًا من أوله (يبدأ بـ NQ3) إلى آخره.';
 }
 
-export function Backup({ ids, names, P, S, Copy, lens }: { ids: string[]; names: Record<string, string>; P: Record<string, string>; S: Record<string, (v: string) => void>; Copy: React.ComponentType<any>; lens?: Record<string, number> | null }) {
+export function Backup({ doors, names, P, apply, Copy, version }: { doors: DoorIds[]; names: Record<string, string>; P: Record<string, PMap>; apply: (m: Record<string, PMap>) => void; Copy: React.ComponentType<any>; version: string }) {
     const [code, setCode] = useState('');
     const [paste, setPaste] = useState('');
     const [msg, setMsg] = useState('');
-    const [ask, setAsk] = useState<Record<string, string> | null>(null);
-    const done = (p: string) => { let n = 0; for (const ch of p) if (ch !== '0') n++; return n; };
-    const apply = () => { if (!ask) return; ids.forEach((id) => { if (id in ask) S[id](ask[id]); }); const total = Object.values(ask).reduce((a, p) => a + done(p), 0); setMsg(`تمت الاستعادة: ${total} سؤالًا مُجابًا في ${Object.keys(ask).length} أبواب.`); setAsk(null); setPaste(''); };
-    const check = () => { const r = parseCode(paste, ids, lens || undefined); if (typeof r === 'string') { setMsg(r); setAsk(null); } else { setMsg(''); setAsk(r); } };
+    const [ask, setAsk] = useState<{ maps: Record<string, PMap>; version: string } | null>(null);
+    const done = (m: PMap) => Object.keys(m).length;
+    const build = () => setCode(makeCode(doors, P, version));
+    const check = () => {
+        const r = parseCode(paste, doors);
+        if (typeof r === 'string') { setMsg(r); setAsk(null); return; }
+        setMsg(''); setAsk(r);
+    };
+    const confirm = () => {
+        if (!ask) return;
+        apply(ask.maps);
+        const total = Object.values(ask.maps).reduce((a, m) => a + done(m), 0);
+        setMsg(`تمت الاستعادة: ${total} سؤالًا مُجابًا في ${Object.keys(ask.maps).length} أبواب.`);
+        setAsk(null); setPaste(''); setCode('');
+    };
     return <>
-        <button type="button" className="qz-btn qz-primary" onClick={() => setCode(makeCode(ids, P, lens || undefined))}>إنشاء كود النسخة الاحتياطية</button>
+        <button type="button" className="qz-btn qz-primary" onClick={build}>إنشاء كود النسخة الاحتياطية</button>
         {code && <div className="qz-bk">
             <p className="qz-msg">انسخ هذا الكود واحفظه (في ملاحظات أو رسالة لنفسك). بعد إعادة تثبيت التطبيق الصقه هنا في خانة الاستعادة.</p>
             <textarea className="qz-ta" readOnly value={code} rows={4} dir="ltr" onFocus={(e) => e.currentTarget.select()} />
             <Copy text={code} label="نسخ الكود" />
         </div>}
         <p className="qz-msg">لاستعادة تقدمك: الصق الكود هنا.</p>
-        <textarea className="qz-ta" value={paste} rows={4} dir="ltr" placeholder="NQ2...." onChange={(e) => { setPaste(e.target.value); setAsk(null); setMsg(''); }} />
+        <textarea className="qz-ta" value={paste} rows={4} dir="ltr" placeholder="NQ3...." onChange={(e) => { setPaste(e.target.value); setAsk(null); setMsg(''); }} />
         {!ask ? <button type="button" className="qz-btn" disabled={!paste.trim()} onClick={check}>استعادة التقدم من الكود</button>
-            : <div className="qz-bk"><p className="qz-msg">الكود سليم ويحتوي على: {ids.filter((id) => id in ask).map((id) => `${names[id]} (${done(ask[id])})`).join('، ')}. سيحل محل تقدمك الحالي في هذه الأبواب. متأكد؟</p>
-                <button type="button" className="qz-btn qz-primary" onClick={apply}>نعم، استعد التقدم</button>
-                <button type="button" className="qz-btn" onClick={() => setAsk(null)}>إلغاء</button></div>}
+            : <div className="qz-bk">
+                <p className="qz-msg">الكود سليم{ask.version !== version ? ` (من نسخة ${ask.version}، ونسختك ${version})` : ''} ويحتوي على: {doors.filter((d) => ask.maps[d.id]).map((d) => `${names[d.id]} (${done(ask.maps[d.id])})`).join('، ')}. سيحل محل تقدمك الحالي في هذه الأبواب. متأكد؟</p>
+                <button type="button" className="qz-btn qz-primary" onClick={confirm}>نعم، استعد التقدم</button>
+                <button type="button" className="qz-btn" onClick={() => setAsk(null)}>إلغاء</button>
+            </div>}
         {msg && <p className="qz-msg"><strong>{msg}</strong></p>}
     </>;
 }
