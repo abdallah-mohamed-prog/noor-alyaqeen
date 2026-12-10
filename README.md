@@ -1,6 +1,9 @@
 # نور اليقين (Noor Al-Yaqeen)
 
-Arabic Islamic quiz, 4,959 sourced questions in 7 doors (Quran, Hadith, Worship, Prophets, Seerah, Caliphs, "what every Muslim must know"). Web assets version 1.11.0.
+Arabic Islamic quiz, 4,959 sourced questions in 7 doors (Quran, Hadith, Worship, Prophets, Seerah, Caliphs, "what every Muslim must know"). Web assets version 1.11.1.
+
+**Website:** https://abdallah-mohamed-prog.github.io/noor-alyaqeen/ — the app's landing page (install links, chapter list, FAQ, structured data for search engines).
+**APKPure:** https://apkpure.com/p/com.noor.yaqeen
 
 ## Layout
 - `assets/`  Ready-to-ship web app (the APK's assets folder): index.html, init.js, app.js, app.css, sw.js, manifest.webmanifest, data/*.json (questions, one file per door, plus `index.json` and `ids.json`), fonts/, icons.
