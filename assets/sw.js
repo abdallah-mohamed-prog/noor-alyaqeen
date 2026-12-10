@@ -1,5 +1,5 @@
 /* Offline cache for the web version only. The APK ships its files locally and removes this worker. */
-var CACHE = 'nq-v1.11.1-web2';
+var CACHE = 'nq-v1.11.1-web3';
 var CORE = ['./', 'index.html', 'app.js', 'app.css', 'init.js', 'manifest.webmanifest', 'logo.svg', 'icon-192.png', 'icon-512.png', 'data/index.json', 'data/ids.json'];
 
 self.addEventListener('install', function (e) {
