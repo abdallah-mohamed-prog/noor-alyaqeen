@@ -1,13 +1,13 @@
 # نور اليقين (Noor Al-Yaqeen)
 
-Arabic Islamic quiz, 4,959 sourced questions in 7 doors (Quran, Hadith, Worship, Prophets, Seerah, Caliphs, "what every Muslim must know"). Web assets version 1.11.1.
+Arabic Islamic quiz, 4,959 sourced questions in 7 doors (Quran, Hadith, Worship, Prophets, Seerah, Caliphs, "what every Muslim must know"). Web assets version 1.11.2.
 
 **Website:** https://abdallah-mohamed-prog.github.io/noor-alyaqeen/ — the app's landing page (install links, chapter list, FAQ, structured data for search engines).
 **APKPure:** https://apkpure.com/p/com.noor.yaqeen
 
 ## Layout
 - `assets/`  Ready-to-ship web app (the APK's assets folder): index.html, init.js, app.js, app.css, sw.js, manifest.webmanifest, data/*.json (questions, one file per door, plus `index.json` and `ids.json`), fonts/, icons.
-  - `sw.js` is a cache-first service worker (`nq-v1.11.1-web5`) so the web version works offline. `init.js` registers it for the web and *unregisters* it inside the Android WebView (`window.Android`, `file:`, `; wv)` user agent), so an APK never fights an old cached worker.
+  - `sw.js` is a cache-first service worker (`nq-v1.11.2-web1`) so the web version works offline. `init.js` registers it for the web and *unregisters* it inside the Android WebView (`window.Android`, `file:`, `; wv)` user agent), so an APK never fights an old cached worker.
   - `index.html` carries a Content-Security-Policy meta tag, a manifest link and an apple-touch-icon; all script is external (`init.js`), no inline script.
 - `app/`  Source of the web app that builds `assets/app.js` and `app.css`. React + esbuild. Questions are loaded at runtime from `assets/data/*.json`, which are not in `app/src`.
   - Build: `cd app && npm install && npm run build`. `npm run check` validates the question bank before a build (it runs inside `build`).
@@ -59,9 +59,9 @@ Fixes carried over from 1.10.0:
 ## APK
 Android WebView wrapper, package `com.noor.yaqeen`, loads `assets/` from `https://appassets.androidplatform.net/`. Exposes `Android.exitApp()` to the page.
 
-**Signing key (important for updates):** the APK must be signed with the SAME keystore as versions 1.7, 1.8, 1.9 and 1.10 (`com.noor.yaqeen`), otherwise Android refuses to install it over an existing copy and every user loses their progress. The keystore and its passwords are kept privately outside this repo and are never committed here. Also raise `versionCode`/`versionName` for each build (this release is `versionName 1.11.1`).
+**Signing key (important for updates):** the APK must be signed with the SAME keystore as versions 1.7, 1.8, 1.9 and 1.10 (`com.noor.yaqeen`), otherwise Android refuses to install it over an existing copy and every user loses their progress. The keystore and its passwords are kept privately outside this repo and are never committed here. Also raise `versionCode`/`versionName` for each build (this release is `versionName 1.11.2`).
 
-**Download:** the signed APK for each version is attached to its GitHub release under **Assets** (for example `noor-alyaqeen-v1.11.1.apk`, `versionCode 13`). The signing key and keystore are never published here.
+**Download:** the signed APK for each version is attached to its GitHub release under **Assets** (for example `noor-alyaqeen-v1.11.2.apk`, `versionCode 14`). The signing key and keystore are never published here.
 
 **Building a new APK:** take the current `assets/` folder from this repo, drop it into the Android wrapper project, bump the version, build, and sign with the existing key. The Android wrapper project itself is not published here yet.
 
@@ -81,7 +81,7 @@ What was checked in 1.11.0, and what was not:
 
 **الكود المصدري:** أحدث إصدار في صفحة [Releases](../../releases).
 
-**تحميل الـ APK:** الملف الموقّع موجود في قسم **Assets** داخل صفحة الإصدار (مثلًا `noor-alyaqeen-v1.11.1.apk`). المستودع لا يحتوي على مفتاح التوقيع ولا على الـ keystore.
+**تحميل الـ APK:** الملف الموقّع موجود في قسم **Assets** داخل صفحة الإصدار (مثلًا `noor-alyaqeen-v1.11.2.apk`). المستودع لا يحتوي على مفتاح التوقيع ولا على الـ keystore.
 
 **لتثبيت اللعبة على أندرويد:** يُبنى الـ APK من مجلد `assets/` في هذا المستودع ويُوقّع بالمفتاح الأصلي نفسه (`com.noor.yaqeen`)، ثم يُثبَّت على الهاتف (قد يطلب الهاتف السماح بالتثبيت من مصادر غير معروفة).
 
