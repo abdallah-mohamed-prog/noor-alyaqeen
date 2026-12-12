@@ -40,11 +40,16 @@ function unpack(s: string, n: number): number[] {
 }
 
 export function makeCode(doors: DoorIds[], P: Record<string, PMap>, version: string): string {
-    const body = doors.map((d) => {
+    const parts: string[] = [];
+    doors.forEach((d) => {
         const m = P[d.id] || {};
         const states = d.ids.map((qid) => { const v = m[qid]; return v === '1' ? 1 : v === '2' ? 2 : 0; });
-        return d.id + ':' + pack(states);
-    }).join(';');
+        // A door with nothing answered adds ~200 characters and carries no progress: leave it out.
+        if (states.every((s) => s === 0)) return;
+        parts.push(d.id + ':' + pack(states));
+    });
+    if (parts.length === 0) return '';
+    const body = parts.join(';');
     return 'NQ3.' + version + '.' + body + '.' + chk2(version + body);
 }
 
@@ -104,7 +109,7 @@ export function Backup({ doors, names, P, apply, Copy, version }: { doors: DoorI
     const [msg, setMsg] = useState('');
     const [ask, setAsk] = useState<{ maps: Record<string, PMap>; version: string } | null>(null);
     const done = (m: PMap) => Object.keys(m).length;
-    const build = () => setCode(makeCode(doors, P, version));
+    const build = () => { const c = makeCode(doors, P, version); setCode(c); setMsg(c ? '' : 'مفيش تقدم محفوظ تنسخه لسه. جاوب على أسئلة الأول.'); };
     const check = () => {
         const r = parseCode(paste, doors);
         if (typeof r === 'string') { setMsg(r); setAsk(null); return; }
