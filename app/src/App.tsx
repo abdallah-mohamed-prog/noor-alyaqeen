@@ -3,7 +3,7 @@ import { Closing, FileCard, Group, Header, CopyButton, lsGet, lsSet } from './sh
 import { Backup, PMap } from './backup';
 import { DOORS } from './doors';
 
-export const VERSION = '1.11.1';
+export const VERSION = '1.11.2';
 type Item = { q: string; a: string; w: string[]; note: string; src: string };
 type Rec = { m: number; d: number };
 type Store = { p: Record<string, PMap>; sh: Record<string, Rec> };
@@ -14,12 +14,15 @@ const LOADED: string[] = [];
 const MAX_CACHED_DOORS = 3;
 const touch = (id: string) => { const at = LOADED.indexOf(id); if (at >= 0) LOADED.splice(at, 1); LOADED.push(id); while (LOADED.length > MAX_CACHED_DOORS) { const old = LOADED.shift() as string; if (old !== id) { delete LISTS[old]; delete pending[old]; } } };
 const isItem = (r: any) => Array.isArray(r) && typeof r[0] === 'string' && r[0] !== '' && typeof r[1] === 'string' && r[1] !== '' && Array.isArray(r[2]) && r[2].length > 0 && r[2].every((x: any) => typeof x === 'string' && x !== '') && r[2].indexOf(r[1]) < 0;
-const loadDoor = (id: string): Promise<void> => {
+const loadDoor = (id: string, expected?: number): Promise<void> => {
     if (LISTS[id]) { touch(id); return Promise.resolve(); }
     if (!pending[id]) pending[id] = fetch('data/' + id + '.json')
         .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then((rows: any) => {
             if (!Array.isArray(rows) || rows.length === 0) throw new Error('bad data');
+            // The question count must match the id list the progress store uses, or a mixed-version update
+            // would pair ids with the wrong questions (or run off the end of the list).
+            if (expected && rows.length !== expected) throw new Error('count ' + rows.length + ' != ' + expected);
             const clean = rows.filter(isItem);
             if (clean.length !== rows.length) throw new Error('bad rows');
             LISTS[id] = clean.map((r: any) => ({ q: String(r[0]), a: String(r[1]), w: r[2].map(String), note: String(r[3] ?? ''), src: String(r[4] ?? '') }));
@@ -44,6 +47,7 @@ const TIER = (m: number) => m >= 1000 ? { n: 'زمرد', c: '#2e9e5b' } : m >= 2
 type Shield = { key: string; label: string; sub: string; color: string; num: string };
 function shieldsFor(id: string, name: string, m: PMap, ids: string[], rec: Rec): { all: Shield[]; earned: Set<string> } {
     const n = ids.length, { c, left } = countMap(m, ids), all: Shield[] = [], earned = new Set<string>();
+    if (n === 0) return { all, earned }; // an empty door can earn nothing, so it adds no shields to the totals
     MILESTONES.filter((x) => x <= n).forEach((x) => { const t = TIER(x); const s = { key: `${id}-${x}`, label: `${x} إجابة صحيحة`, sub: `${name} - ${t.n}`, color: t.c, num: String(x) }; all.push(s); if (c >= x || rec.m >= x) earned.add(s.key); });
     const done = { key: `${id}-done`, label: 'إتمام الباب', sub: name, color: '#73a89a', num: '★' }; all.push(done);
     if ((n > 0 && left === 0) || rec.d) earned.add(done.key);
@@ -194,6 +198,11 @@ export function App() {
             let rec: Rec = { m: 0, d: 0 };
             const rawSh = lsGet('sh.' + d.id);
             if (rawSh !== null) { try { const o = JSON.parse(rawSh); if (o && typeof o.m === 'number') rec = { m: o.m, d: o.d ? 1 : 0 }; } catch { /* ignore */ } }
+            // Recompute the record from the saved answers every time the app opens, so a stale or missing
+            // sh.<door> value can never take away a shield the saved progress has already earned.
+            const loaded = countMap(m, ids);
+            const recomputed = nextRec(rec, loaded.c, loaded.left, ids.length);
+            if (recomputed.m !== rec.m || recomputed.d !== rec.d) { rec = recomputed; lsSet('sh.' + d.id, JSON.stringify(rec)); }
             s.sh[d.id] = rec;
         });
         setStore(s);
@@ -266,7 +275,7 @@ export function App() {
         const go = (mode: Mode) => {
             const my = ++reqRef.current;
             setBusy(true); setErr('');
-            loadDoor(d.id).then(() => {
+            loadDoor(d.id, n).then(() => {
                 if (my !== reqRef.current) return;
                 setBusy(false); pushLevel(); setPlay({ mode, round: Date.now() }); try { window.scrollTo(0, 0); } catch { /* ignore */ }
             }).catch(() => {
@@ -320,4 +329,4 @@ export function App() {
         {body}
         <Closing>الأسئلة مبنية على نص المصحف (رواية حفص) وصحيح البخاري على sunnah.com وفتاوى ابن باز على binbaz.org.sa وفتاوى ابن عثيمين على old.binothaimeen.net وتصنيف السور على alquran.cloud وعلى مصادر مذكورة تحت كل سؤال، ولم تُراجع من عالم متخصص. ارجع لأهل العلم في أي مسألة شرعية.<br />إعداد: Abdallah Ghareeb</Closing>
     </FileCard>;
-        }
+                }
