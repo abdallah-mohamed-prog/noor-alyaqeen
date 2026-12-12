@@ -1,5 +1,5 @@
 /* Offline cache for the web version only. The APK ships its files locally and removes this worker. */
-var CACHE = 'nq-v1.11.1-web5';
+var CACHE = 'nq-v1.11.2-web1';
 var CORE = ['./', 'index.html', 'app.js', 'app.css', 'init.js', 'manifest.webmanifest', 'logo.svg', 'icon-192.png', 'icon-512.png',
     'data/index.json', 'data/ids.json', 'data/quran.json', 'data/hadith.json', 'data/seerah.json', 'data/prophets.json',
     'data/worship.json', 'data/caliphs.json', 'data/mustknow.json',
